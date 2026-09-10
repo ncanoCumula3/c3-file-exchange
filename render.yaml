@@ -1,0 +1,39 @@
+# Two folder file exchange. HTTPS/WebDAV, not SFTP.
+#
+# Render web services accept HTTP and HTTPS only, on one public port. Non-HTTP
+# ports are reachable on the private network and nowhere else, so port 22 cannot
+# be published and a real SFTP server cannot run here. This is the closest
+# equivalent Render can host.
+#
+# The two passwords are sync:false so they are never committed. Render prompts
+# for them on first deploy. The service refuses to start without both.
+#
+# The disk is what makes uploads survive a deploy. Without it every restart wipes
+# the folders, and server.py warns at start-up if it is missing.
+services:
+  - type: web
+    name: c3-file-exchange
+    runtime: python
+    plan: starter
+    region: ohio
+    branch: main
+    buildCommand: "pip install -r requirements.txt"
+    startCommand: "python server.py"
+    autoDeploy: true
+    disk:
+      name: exchange-data
+      mountPath: /var/data
+      sizeGB: 10
+    envVars:
+      - key: PYTHON_VERSION
+        value: "3.12.6"
+      - key: DATA_ROOT
+        value: /var/data
+      - key: ADMIN_USER
+        value: admin
+      - key: BM101_USER
+        value: bm101
+      - key: ADMIN_PASSWORD
+        sync: false
+      - key: BM101_PASSWORD
+        sync: false
