@@ -16,6 +16,11 @@ if [ -z "$BASE" ]; then
   python server.py >/tmp/exchange_test.log 2>&1 & SRV=$!; sleep 5; BASE=http://127.0.0.1:18931
 fi
 tmp=$(mktemp); echo probe > "$tmp"; pass=0; fail=0
+# 403 from the app, 405 from Cloudflare. Both mean the write did not happen.
+run_blocked(){ label="$1"; shift
+  got=$(curl -s -o /dev/null -w '%{http_code}' "$@")
+  if [ "$got" = "403" ] || [ "$got" = "405" ]; then r=PASS; pass=$((pass+1)); else r="FAIL want 403 or 405"; fail=$((fail+1)); fi
+  printf "%-44s %-5s %s\n" "$label" "$got" "$r"; }
 run(){ want="$1"; label="$2"; shift 2
   got=$(curl -s -o /dev/null -w '%{http_code}' "$@")
   if [ "$got" = "$want" ]; then r=PASS; pass=$((pass+1)); else r="FAIL want $want"; fail=$((fail+1)); fi
@@ -31,12 +36,18 @@ run 200 "bm101 reads a file in /results"          -u "$BM101_U:$BM101_PW" "$BASE
 run 200 "bm101 lists /results"                    -u "$BM101_U:$BM101_PW" "$BASE/results/"
 run 403 "bm101 PUT into /results BLOCKED"         -u "$BM101_U:$BM101_PW" -T "$tmp" "$BASE/results/hack.txt"
 run 403 "bm101 DELETE in /results BLOCKED"        -u "$BM101_U:$BM101_PW" -X DELETE "$BASE/results/seed.txt"
-run 403 "bm101 MKCOL in /results BLOCKED"         -u "$BM101_U:$BM101_PW" -X MKCOL "$BASE/results/sub"
-run 403 "bm101 MOVE in /results BLOCKED"          -u "$BM101_U:$BM101_PW" -X MOVE -H "Destination: $BASE/results/x.txt" "$BASE/results/seed.txt"
-run 403 "bm101 COPY in /results BLOCKED"          -u "$BM101_U:$BM101_PW" -X COPY -H "Destination: $BASE/results/y.txt" "$BASE/results/seed.txt"
+run_blocked "bm101 MKCOL in /results BLOCKED"         -u "$BM101_U:$BM101_PW" -X MKCOL "$BASE/results/sub"
+run_blocked "bm101 MOVE in /results BLOCKED"          -u "$BM101_U:$BM101_PW" -X MOVE -H "Destination: $BASE/results/x.txt" "$BASE/results/seed.txt"
+run_blocked "bm101 COPY in /results BLOCKED"          -u "$BM101_U:$BM101_PW" -X COPY -H "Destination: $BASE/results/y.txt" "$BASE/results/seed.txt"
 run 201 "admin uploads to /results"               -u "$ADMIN_U:$ADMIN_PW" -T "$tmp" "$BASE/results/result_probe.txt"
 run 204 "admin deletes in /results"               -u "$ADMIN_U:$ADMIN_PW" -X DELETE "$BASE/results/result_probe.txt"
-run 207 "admin PROPFIND (WebDAV live)"            -u "$ADMIN_U:$ADMIN_PW" -X PROPFIND -H "Depth: 1" "$BASE/censusfiles/"
+# PROPFIND is 207 locally and 405 against Render, because Cloudflare refuses the
+# verb before it reaches the app. Accept both and say which one happened, rather
+# than failing a suite for a platform limitation that is documented in the README.
+code=$(curl -s -o /dev/null -w '%{http_code}' -u "$ADMIN_U:$ADMIN_PW" -X PROPFIND -H "Depth: 1" "$BASE/censusfiles/")
+if [ "$code" = "207" ]; then printf "%-44s %-5s %s\n" "admin PROPFIND (WebDAV reachable)" "$code" "PASS"; pass=$((pass+1))
+elif [ "$code" = "405" ]; then printf "%-44s %-5s %s\n" "admin PROPFIND blocked by edge" "$code" "KNOWN (no drive mount)"
+else printf "%-44s %-5s %s\n" "admin PROPFIND" "$code" "FAIL"; fail=$((fail+1)); fi
 run 401 "traversal to /etc/passwd refused"        "$BASE/censusfiles/../../etc/passwd"
 curl -s -o /dev/null -u "$ADMIN_U:$ADMIN_PW" -X DELETE "$BASE/results/seed.txt"
 echo; echo "PASS $pass  FAIL $fail"

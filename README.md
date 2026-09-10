@@ -2,6 +2,11 @@
 
 Two folder file exchange with two accounts, on Render.
 
+## Live
+
+    https://c3-file-exchange.onrender.com
+    service srv-dahbv0ijnfac7396bt50, Oakmorelabs workspace, starter plan, 10 GB disk
+
 ## It is not SFTP, and it cannot be
 
 Render web services accept HTTP and HTTPS only, on a single public port. Ports other
@@ -10,9 +15,32 @@ cannot be published and an SSH or SFTP daemon cannot be reached from the interne
 That is a platform constraint, not a configuration one.
 
 This is WebDAV over HTTPS instead. It gives the same two folders and the same two
-accounts, it mounts as a drive on macOS and Windows, and it scripts with curl or
-rclone. If the counterparty's system requires the SFTP protocol specifically, this
-will not satisfy it and the service has to sit on a host that allows raw TCP.
+accounts and it scripts with curl.
+
+## Render's edge strips the WebDAV verbs, so it does not mount as a drive
+
+Measured against the live service 10 September 2026. PROPFIND, MKCOL, MOVE and COPY
+all come back 405 with an empty body, `server: cloudflare` and NO
+`x-render-origin-server` header, so they are refused at the edge and never reach the
+app. OPTIONS does reach the origin and correctly advertises
+`allow: OPTIONS, HEAD, GET, PROPFIND, DELETE, COPY, MOVE, PROPPATCH, LOCK, UNLOCK`
+and `dav: 1,2`, which is what makes this confusing: the server supports WebDAV in
+full and Cloudflare in front of Render will not pass the requests.
+
+What that leaves working on Render:
+
+- browser sign-in, directory listing and upload
+- GET, PUT, DELETE by curl or any HTTP client
+- the per-account permissions, verified live
+
+What does not work on Render:
+
+- mounting as a drive in Finder or Windows Explorer, which needs PROPFIND
+- rclone's webdav backend, same reason
+- SFTP, which the platform cannot carry at all
+
+If either drive mounting or the SFTP protocol is actually required, this has to move
+to a host that allows raw TCP and does not sit behind an edge that filters methods.
 
 ## Shares and accounts
 
