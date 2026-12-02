@@ -1,2 +1,2 @@
-WsgiDAV==4.3.3
+WsgiDAV==4.3.5
 cheroot==10.0.1
